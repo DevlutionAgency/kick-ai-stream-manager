@@ -199,6 +199,34 @@ export async function createServer(deps: ServerDeps) {
     return { ok: true };
   });
 
+  // --- Smart Timers ---
+  app.get('/api/timers', async () => db.getTimers());
+
+  app.post('/api/timers', async (req) => {
+    const body = req.body as {
+      id?: number;
+      name: string;
+      message: string;
+      intervalMinutes?: number;
+      minMessagesBetween?: number;
+      enabled?: boolean;
+    };
+    return db.upsertTimer({
+      id: body.id,
+      name: body.name,
+      message: body.message,
+      intervalMinutes: Number(body.intervalMinutes ?? 15),
+      minMessagesBetween: Number(body.minMessagesBetween ?? 5),
+      enabled: body.enabled !== false,
+    });
+  });
+
+  app.delete('/api/timers/:id', async (req) => {
+    const { id } = req.params as { id: string };
+    await db.deleteTimer(Number(id));
+    return { ok: true };
+  });
+
   // --- Moderation ---
   app.get('/api/moderation', async () => db.getModerationLogs(50));
 

@@ -5,6 +5,7 @@ import { KickWebhookHandler } from '../src/kick/webhooks.js';
 import { ModerationModule } from '../src/modules/moderation.js';
 import { CommandsModule } from '../src/modules/commands.js';
 import { GamesModule } from '../src/modules/games.js';
+import { TimersModule } from '../src/modules/timers.js';
 import type { KickApiClient } from '../src/kick/api.js';
 import type { LlmService } from '../src/ai/llmService.js';
 import type { ChatMessageEvent } from '../src/types.js';
@@ -14,6 +15,7 @@ function createMockKickApi() {
     sendChatMessage: vi.fn().mockResolvedValue(true),
     deleteChatMessage: vi.fn().mockResolvedValue(true),
     moderateUser: vi.fn().mockResolvedValue(true),
+    updateChannelTitle: vi.fn().mockResolvedValue(true),
     getPublicKey: vi.fn().mockResolvedValue(null),
   } as unknown as KickApiClient;
 }
@@ -157,5 +159,85 @@ describe('Kick AI Stream Manager Core Modules', () => {
     expect(games.getState().type).toBe('none');
     const top = await db.getTopViewers(5);
     expect(top[0].points).toBe(profile.points + 50);
+  });
+
+  it('supports !titre live control and !points / !duel commands', async () => {
+    const cmds = new CommandsModule(db, kickApi, llm);
+    const { profile: modUser } = await db.touchViewer({
+      userId: 101,
+      username: 'ModoChef',
+      badges: ['moderator'],
+      sessionId: null,
+    });
+    await db.addViewerPoints(101, 100);
+
+    const { profile: viewer2 } = await db.touchViewer({
+      userId: 102,
+      username: 'Challenger',
+      badges: [],
+      sessionId: null,
+    });
+    await db.addViewerPoints(102, 100);
+
+    await cmds.tryHandleCommand(
+      {
+        messageId: 'm5',
+        broadcasterUserId: 1,
+        senderUserId: 101,
+        senderUsername: 'ModoChef',
+        senderBadges: ['moderator'],
+        content: '!titre Soirée GTA RP !',
+        createdAt: new Date().toISOString(),
+      },
+      modUser,
+      DEFAULT_SETTINGS,
+      []
+    );
+    expect(kickApi.updateChannelTitle).toHaveBeenCalledWith('Soirée GTA RP !');
+
+    const refreshedMod = (await db.getViewerByUsername('ModoChef'))!;
+    await cmds.tryHandleCommand(
+      {
+        messageId: 'm6',
+        broadcasterUserId: 1,
+        senderUserId: 101,
+        senderUsername: 'ModoChef',
+        senderBadges: ['moderator'],
+        content: '!duel @Challenger 25',
+        createdAt: new Date().toISOString(),
+      },
+      refreshedMod,
+      DEFAULT_SETTINGS,
+      []
+    );
+    const after1 = (await db.getViewerByUsername('ModoChef'))!;
+    const after2 = (await db.getViewerByUsername('Challenger'))!;
+    expect(after1.points + after2.points).toBe(refreshedMod.points + viewer2.points + 100);
+  });
+
+  it('sends smart timers only when live and after enough chat activity', async () => {
+    const timers = new TimersModule(db, kickApi);
+    await db.upsertTimer({
+      name: 'Discord',
+      message: 'Rejoins le Discord !',
+      intervalMinutes: 0,
+      minMessagesBetween: 2,
+      enabled: true,
+    });
+
+    // Not live yet -> should not send
+    await timers.tick();
+    expect(kickApi.sendChatMessage).not.toHaveBeenCalled();
+
+    // Start live, not enough messages yet
+    await db.startStreamSession('Live Test', 'Gaming');
+    await timers.tick();
+    expect(kickApi.sendChatMessage).not.toHaveBeenCalled();
+
+    // Record 2 messages -> should send now
+    timers.recordChatMessage();
+    timers.recordChatMessage();
+    await timers.tick();
+    expect(kickApi.sendChatMessage).toHaveBeenCalledWith('Rejoins le Discord !');
   });
 });

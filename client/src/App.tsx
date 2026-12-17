@@ -60,6 +60,16 @@ interface CustomCommand {
   usageCount: number;
 }
 
+interface ChatTimer {
+  id: number;
+  name: string;
+  message: string;
+  intervalMinutes: number;
+  minMessagesBetween: number;
+  enabled: boolean;
+  lastSentAt: string | null;
+}
+
 interface ModerationLog {
   id: number;
   userId: number;
@@ -183,6 +193,7 @@ export default function App() {
   const [status, setStatus] = useState<StatusResponse | null>(null);
   const [settings, setSettings] = useState<BotSettings | null>(null);
   const [commands, setCommands] = useState<CustomCommand[]>([]);
+  const [timers, setTimers] = useState<ChatTimer[]>([]);
   const [modLogs, setModLogs] = useState<ModerationLog[]>([]);
   const [sessions, setSessions] = useState<StreamSession[]>([]);
   const [topViewers, setTopViewers] = useState<ViewerProfile[]>([]);
@@ -192,6 +203,7 @@ export default function App() {
 
   // Forms
   const [newCmd, setNewCmd] = useState({ trigger: '', response: '', isAiCommand: false, cooldownSeconds: 10 });
+  const [newTimer, setNewTimer] = useState({ name: '', message: '', intervalMinutes: 15, minMessagesBetween: 5 });
   const [quizTopic, setQuizTopic] = useState('Gaming & Culture Pop');
   const [pollForm, setPollForm] = useState({ question: '', options: 'Oui, Non' });
   const [bannedWordsText, setBannedWordsText] = useState('');
@@ -221,13 +233,15 @@ export default function App() {
     setSettings(st.settings);
     setBannedWordsText(st.settings.moderationBannedWords.join(', '));
 
-    const [cmds, logs, sess, viewers] = await Promise.all([
+    const [cmds, tms, logs, sess, viewers] = await Promise.all([
       apiFetch<CustomCommand[]>('/api/commands'),
+      apiFetch<ChatTimer[]>('/api/timers'),
       apiFetch<ModerationLog[]>('/api/moderation'),
       apiFetch<StreamSession[]>('/api/stats/sessions'),
       apiFetch<ViewerProfile[]>('/api/stats/top-viewers'),
     ]);
     if (cmds) setCommands(cmds);
+    if (tms) setTimers(tms);
     if (logs) setModLogs(logs);
     if (sess) setSessions(sess);
     if (viewers) setTopViewers(viewers);
@@ -854,6 +868,99 @@ export default function App() {
                       Arrêter l’animation
                     </button>
                   )}
+                </div>
+              </div>
+
+              <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+                <h3>⏱️ Rappels automatiques intelligents</h3>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!newTimer.name || !newTimer.message) return;
+                    await apiFetch('/api/timers', {
+                      method: 'POST',
+                      body: JSON.stringify({ ...newTimer, enabled: true }),
+                    });
+                    setNewTimer({ name: '', message: '', intervalMinutes: 15, minMessagesBetween: 5 });
+                    void refreshAll();
+                  }}
+                >
+                  <label>Nom du rappel (ex: Discord)</label>
+                  <input
+                    value={newTimer.name}
+                    onChange={(e) => setNewTimer({ ...newTimer, name: e.target.value })}
+                  />
+                  <label>Message envoyé dans le chat</label>
+                  <input
+                    value={newTimer.message}
+                    onChange={(e) => setNewTimer({ ...newTimer, message: e.target.value })}
+                  />
+                  <div className="grid-2">
+                    <div>
+                      <label>Intervalle (minutes)</label>
+                      <input
+                        type="number"
+                        min={5}
+                        value={newTimer.intervalMinutes}
+                        onChange={(e) => setNewTimer({ ...newTimer, intervalMinutes: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div>
+                      <label>Min. messages entre rappels</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={newTimer.minMessagesBetween}
+                        onChange={(e) => setNewTimer({ ...newTimer, minMessagesBetween: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+                  <button type="submit" className="btn primary" style={{ marginTop: 10 }}>
+                    Ajouter Rappel
+                  </button>
+                </form>
+
+                <div style={{ marginTop: 12 }}>
+                  {timers.map((t) => (
+                    <div key={t.id} className="between" style={{ padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
+                      <div>
+                        <strong>{t.name}</strong> ({t.intervalMinutes} min / {t.minMessagesBetween} msgs)
+                        <div className="muted">{t.message}</div>
+                      </div>
+                      <div className="row">
+                        <button
+                          className={`btn ${t.enabled ? 'primary' : ''}`}
+                          onClick={async () => {
+                            await apiFetch('/api/timers', {
+                              method: 'POST',
+                              body: JSON.stringify({ ...t, enabled: !t.enabled }),
+                            });
+                            void refreshAll();
+                          }}
+                        >
+                          {t.enabled ? 'Actif' : 'Inactif'}
+                        </button>
+                        <button
+                          className="btn danger"
+                          onClick={async () => {
+                            await apiFetch(`/api/timers/${t.id}`, { method: 'DELETE' });
+                            void refreshAll();
+                          }}
+                        >
+                          Suppr.
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+                <h3>⚡ Commandes intégrées prêtes à l’emploi</h3>
+                <div className="muted" style={{ lineHeight: 1.6 }}>
+                  <strong>Contrôle Live (Mods) :</strong> <code>!titre Nouveau titre</code> • <code>!ia on/off</code> • <code>!quiz [thème]</code>
+                  <br />
+                  <strong>Points & Boutique :</strong> <code>!points</code> • <code>!top</code> • <code>!duel @pseudo 50</code> • <code>!shop</code> • <code>!shoutout</code> (100 pts) • <code>!roast @pseudo</code> (50 pts)
                 </div>
               </div>
             </div>

@@ -69,6 +69,16 @@ export interface CustomCommand {
   usageCount: number;
 }
 
+export interface ChatTimer {
+  id: number;
+  name: string;
+  message: string;
+  intervalMinutes: number;
+  minMessagesBetween: number;
+  enabled: boolean;
+  lastSentAt: string | null;
+}
+
 export interface ModerationLog {
   id: number;
   userId: number;

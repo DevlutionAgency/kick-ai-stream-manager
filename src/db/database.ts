@@ -1,6 +1,7 @@
 import { Pool } from 'pg';
 import type {
   BotSettings,
+  ChatTimer,
   CustomCommand,
   KickTokenRecord,
   ModerationLog,
@@ -106,6 +107,16 @@ CREATE TABLE IF NOT EXISTS viewer_snapshots (
   messages_per_minute INTEGER NOT NULL DEFAULT 0,
   recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS timers (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  message TEXT NOT NULL,
+  interval_minutes INTEGER NOT NULL DEFAULT 15,
+  min_messages_between INTEGER NOT NULL DEFAULT 5,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  last_sent_at TIMESTAMPTZ
+);
 `;
 
 export class Database {
@@ -137,6 +148,17 @@ export class Database {
   ];
   private memoryModLogs: ModerationLog[] = [];
   private memorySessions: StreamSession[] = [];
+  private memoryTimers: ChatTimer[] = [
+    {
+      id: 1,
+      name: 'Rappel Follow / Chat',
+      message: 'N’hésite pas à follow la chaîne pour ne rien rater des prochains lives ! ❤️',
+      intervalMinutes: 20,
+      minMessagesBetween: 6,
+      enabled: false,
+      lastSentAt: null,
+    },
+  ];
 
   constructor(private readonly databaseUrl: string) {}
 
@@ -340,10 +362,23 @@ export class Database {
   async addViewerPoints(userId: number, points: number): Promise<void> {
     if (!this.pool) {
       const v = this.memoryViewers.get(userId);
-      if (v) v.points += points;
+      if (v) v.points = Math.max(0, v.points + points);
       return;
     }
-    await this.pool.query('UPDATE viewers SET points = points + $2 WHERE user_id = $1', [userId, points]);
+    await this.pool.query('UPDATE viewers SET points = GREATEST(0, points + $2) WHERE user_id = $1', [userId, points]);
+  }
+
+  async getViewerByUsername(username: string): Promise<ViewerProfile | null> {
+    const clean = username.replace(/^@/, '').trim().toLowerCase();
+    if (!clean) return null;
+    if (!this.pool) {
+      for (const v of this.memoryViewers.values()) {
+        if (v.username.toLowerCase() === clean) return { ...v };
+      }
+      return null;
+    }
+    const res = await this.pool.query('SELECT * FROM viewers WHERE LOWER(username) = $1 LIMIT 1', [clean]);
+    return res.rows[0] ? this.mapViewer(res.rows[0]) : null;
   }
 
   async getTopViewers(limit = 15): Promise<ViewerProfile[]> {
@@ -629,6 +664,80 @@ export class Database {
       newFollowers: Number(r.new_followers),
       newSubs: Number(r.new_subs),
       summary: r.summary ? String(r.summary) : null,
+    };
+  }
+
+  // --- Smart Timers ---
+  async getTimers(): Promise<ChatTimer[]> {
+    if (!this.pool) return [...this.memoryTimers];
+    const res = await this.pool.query('SELECT * FROM timers ORDER BY id ASC');
+    return res.rows.map((r) => this.mapTimer(r));
+  }
+
+  async upsertTimer(timer: Omit<ChatTimer, 'id' | 'lastSentAt'> & { id?: number }): Promise<ChatTimer> {
+    if (!this.pool) {
+      const idx = timer.id ? this.memoryTimers.findIndex((t) => t.id === timer.id) : -1;
+      if (idx >= 0) {
+        this.memoryTimers[idx] = { ...this.memoryTimers[idx], ...timer };
+        return { ...this.memoryTimers[idx] };
+      }
+      const created: ChatTimer = {
+        id: this.memoryTimers.length + 1,
+        name: timer.name,
+        message: timer.message,
+        intervalMinutes: timer.intervalMinutes,
+        minMessagesBetween: timer.minMessagesBetween,
+        enabled: timer.enabled,
+        lastSentAt: null,
+      };
+      this.memoryTimers.push(created);
+      return { ...created };
+    }
+
+    if (timer.id) {
+      const res = await this.pool.query(
+        `UPDATE timers SET name = $2, message = $3, interval_minutes = $4, min_messages_between = $5, enabled = $6
+         WHERE id = $1 RETURNING *`,
+        [timer.id, timer.name, timer.message, timer.intervalMinutes, timer.minMessagesBetween, timer.enabled]
+      );
+      if (res.rows[0]) return this.mapTimer(res.rows[0]);
+    }
+
+    const res = await this.pool.query(
+      `INSERT INTO timers (name, message, interval_minutes, min_messages_between, enabled)
+       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      [timer.name, timer.message, timer.intervalMinutes, timer.minMessagesBetween, timer.enabled]
+    );
+    return this.mapTimer(res.rows[0]);
+  }
+
+  async deleteTimer(id: number): Promise<void> {
+    if (!this.pool) {
+      this.memoryTimers = this.memoryTimers.filter((t) => t.id !== id);
+      return;
+    }
+    await this.pool.query('DELETE FROM timers WHERE id = $1', [id]);
+  }
+
+  async markTimerSent(id: number): Promise<void> {
+    const now = new Date().toISOString();
+    if (!this.pool) {
+      const t = this.memoryTimers.find((item) => item.id === id);
+      if (t) t.lastSentAt = now;
+      return;
+    }
+    await this.pool.query('UPDATE timers SET last_sent_at = NOW() WHERE id = $1', [id]);
+  }
+
+  private mapTimer(r: Record<string, unknown>): ChatTimer {
+    return {
+      id: Number(r.id),
+      name: String(r.name),
+      message: String(r.message),
+      intervalMinutes: Number(r.interval_minutes),
+      minMessagesBetween: Number(r.min_messages_between),
+      enabled: Boolean(r.enabled),
+      lastSentAt: r.last_sent_at ? new Date(String(r.last_sent_at)).toISOString() : null,
     };
   }
 }

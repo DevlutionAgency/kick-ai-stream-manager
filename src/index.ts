@@ -11,6 +11,7 @@ import { GamesModule } from './modules/games.js';
 import { CommunityModule } from './modules/community.js';
 import { StatsAndLifecycleModule } from './modules/statsAndLifecycle.js';
 import { ChatOrchestrator } from './modules/chatOrchestrator.js';
+import { TimersModule } from './modules/timers.js';
 import { createServer } from './server.js';
 
 async function main() {
@@ -25,10 +26,11 @@ async function main() {
   const llm = new LlmService(config);
 
   const moderation = new ModerationModule(db, kickApi, llm, eventBus);
-  const commands = new CommandsModule(db, kickApi, llm);
   const games = new GamesModule(db, kickApi, llm, eventBus);
+  const commands = new CommandsModule(db, kickApi, llm, games, eventBus);
   const community = new CommunityModule(db, kickApi, llm, eventBus);
   const stats = new StatsAndLifecycleModule(config, db, kickApi, llm, community, eventBus);
+  const timers = new TimersModule(db, kickApi);
   const orchestrator = new ChatOrchestrator(
     db,
     oauth,
@@ -39,10 +41,12 @@ async function main() {
     games,
     community,
     stats,
-    eventBus
+    eventBus,
+    timers
   );
 
   stats.startPolling();
+  timers.start();
   orchestrator.startProactiveLoop();
 
   const server = await createServer({
@@ -62,6 +66,7 @@ async function main() {
 
   const shutdown = async () => {
     stats.stopPolling();
+    timers.stop();
     orchestrator.stopProactiveLoop();
     await server.close();
     await db.close();

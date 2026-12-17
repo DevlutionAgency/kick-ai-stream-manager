@@ -9,6 +9,7 @@ import type { CommunityModule } from './community.js';
 import type { GamesModule } from './games.js';
 import type { ModerationModule } from './moderation.js';
 import type { StatsAndLifecycleModule } from './statsAndLifecycle.js';
+import type { TimersModule } from './timers.js';
 
 /**
  * Orchestrates every incoming chat message through moderation, games, commands, auto-welcome, and autonomous AI replies.
@@ -30,7 +31,8 @@ export class ChatOrchestrator {
     private readonly games: GamesModule,
     private readonly community: CommunityModule,
     private readonly stats: StatsAndLifecycleModule,
-    private readonly eventBus: CoreEventBus
+    private readonly eventBus: CoreEventBus,
+    private readonly timers?: TimersModule
   ) {
     this.eventBus.onEvent('kick:chat', (msg) => {
       void this.processMessage(msg);
@@ -64,6 +66,7 @@ export class ChatOrchestrator {
 
     this.lastChatMessageAt = Date.now();
     this.stats.recordChatActivity();
+    this.timers?.recordChatMessage();
 
     // 2. Track viewer & live session metrics
     const activeSession = await this.db.getActiveStreamSession();
