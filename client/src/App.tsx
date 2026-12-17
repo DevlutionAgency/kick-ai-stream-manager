@@ -666,11 +666,11 @@ export default function App() {
                 </div>
                 <div>
                   <label>
-                    Seuil d’action automatique ({settings.moderationAutoActionThreshold}%) — en dessous, validation manuelle
+                    Seuil d’action automatique ({settings.moderationAutoActionThreshold}%) — 0% = 100% automatique
                   </label>
                   <input
                     type="range"
-                    min={50}
+                    min={0}
                     max={100}
                     value={settings.moderationAutoActionThreshold}
                     onChange={(e) =>

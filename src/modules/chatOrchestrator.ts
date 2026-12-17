@@ -19,6 +19,7 @@ export class ChatOrchestrator {
   private lastGlobalAiReplyAt = 0;
   private lastUserAiReplyAt = new Map<number, number>();
   private lastChatMessageAt = Date.now();
+  private lastAutoQuizAt = 0;
   private proactiveTimer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -141,9 +142,23 @@ export class ChatOrchestrator {
     const activeSession = await this.db.getActiveStreamSession();
     if (!activeSession) return;
 
-    // Only initiate if chat has been quiet for > 4 minutes
-    if (Date.now() - this.lastChatMessageAt < 4 * 60 * 1000) return;
-    this.lastChatMessageAt = Date.now();
+    const now = Date.now();
+
+    // Auto-launch an interactive quiz every 25 minutes when autonomy is high (>= 70%)
+    if (
+      settings.autonomyLevel >= 70 &&
+      this.games.getState().type === 'none' &&
+      now - this.lastAutoQuizAt >= 25 * 60 * 1000 &&
+      now - this.lastChatMessageAt < 10 * 60 * 1000
+    ) {
+      this.lastAutoQuizAt = now;
+      await this.games.startQuiz(activeSession.category || settings.channelTopic || 'Gaming & Culture Pop', 45);
+      return;
+    }
+
+    // Only initiate icebreaker if chat has been quiet for > 4 minutes
+    if (now - this.lastChatMessageAt < 4 * 60 * 1000) return;
+    this.lastChatMessageAt = now;
 
     const prompt = `Le chat du live "${activeSession.title}" (catégorie: ${activeSession.category || settings.channelTopic}) est calme depuis quelques minutes. Pose une question ouverte ou lance un petit sujet sympa en 1 phrase pour réveiller le chat.`;
     const icebreaker = await this.llm.generateText(settings.aiPersona, prompt, 120);
