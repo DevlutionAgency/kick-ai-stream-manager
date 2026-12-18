@@ -163,7 +163,10 @@ export class ChatOrchestrator {
     ) {
       this.lastAutoQuizAt = now;
       this.humanMessagesSinceLastQuiz = 0;
-      await this.games.startQuiz(activeSession.category || settings.channelTopic || 'Gaming & Culture Pop', 45);
+      const gameTopic = activeSession.category
+        ? `le jeu vidéo "${activeSession.category}"`
+        : activeSession.title || settings.channelTopic || 'Gaming';
+      await this.games.startQuiz(gameTopic, 45);
       return;
     }
 

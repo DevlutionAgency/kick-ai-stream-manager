@@ -595,6 +595,25 @@ export class Database {
     return res.rows[0] ? this.mapSession(res.rows[0]) : null;
   }
 
+  async updateSessionMetadata(sessionId: number, title?: string, category?: string): Promise<void> {
+    if (!title && !category) return;
+    if (!this.pool) {
+      const s = this.memorySessions.find((item) => item.id === sessionId);
+      if (s) {
+        if (title) s.title = title;
+        if (category) s.category = category;
+      }
+      return;
+    }
+    await this.pool.query(
+      `UPDATE stream_sessions SET
+         title = COALESCE(NULLIF($2, ''), title),
+         category = COALESCE(NULLIF($3, ''), category)
+       WHERE id = $1`,
+      [sessionId, title || '', category || '']
+    );
+  }
+
   async recordSessionMetric(
     sessionId: number,
     fields: { messagesDelta?: number; followersDelta?: number; subsDelta?: number; viewerCount?: number; messagesPerMinute?: number }

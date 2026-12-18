@@ -90,6 +90,7 @@ export class StatsAndLifecycleModule {
     }
 
     if (active && snapshot.isLive) {
+      await this.db.updateSessionMetadata(active.id, snapshot.title, snapshot.category);
       await this.db.recordSessionMetric(active.id, {
         viewerCount: snapshot.viewerCount,
         messagesPerMinute: mpm,
