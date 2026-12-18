@@ -150,6 +150,7 @@ export async function createServer(deps: ServerDeps) {
         bot: bot ? { username: bot.username } : null,
         postgres: db.isPostgresConnected,
         ai: llm.isConfigured,
+        aiError: llm.lastError,
         kickAppConfigured: Boolean(config.kickClientId && config.kickClientSecret),
       },
       publicUrl: config.publicUrl,

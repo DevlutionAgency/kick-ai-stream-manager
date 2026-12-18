@@ -106,7 +106,13 @@ Derniers messages du chat:\n${recentChatContext.slice(-15).join('\n')}`;
 
     if (trigger === '!quiz' && this.games) {
       if (!this.hasPermission(msg, 'mod')) return true;
-      const topic = args.join(' ').trim() || settings.channelTopic || 'Gaming & Culture Pop';
+      const activeSession = await this.db.getActiveStreamSession();
+      const topic =
+        args.join(' ').trim() ||
+        activeSession?.category ||
+        activeSession?.title ||
+        settings.channelTopic ||
+        'Gaming & Culture Pop';
       await this.games.startQuiz(topic, 45);
       return true;
     }

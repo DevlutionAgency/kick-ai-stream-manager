@@ -20,6 +20,7 @@ export interface QuizQuestion {
 export class LlmService {
   private gemini: GoogleGenAI | null = null;
   private readonly geminiModel = 'gemini-2.5-flash';
+  public lastError: string | null = null;
 
   constructor(private readonly config: AppConfig) {
     if (config.geminiApiKey) {
@@ -44,9 +45,13 @@ export class LlmService {
           },
         });
         const text = res.text?.trim();
-        if (text) return text;
+        if (text) {
+          this.lastError = null;
+          return text;
+        }
       } catch (err) {
-        console.warn('[LLM] Gemini call failed, trying Groq fallback if configured:', err);
+        this.lastError = err instanceof Error ? err.message : String(err);
+        console.warn('[LLM] Gemini call failed, trying Groq fallback if configured:', this.lastError);
       }
     }
 
