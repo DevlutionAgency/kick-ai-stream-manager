@@ -120,11 +120,14 @@ Ne flag pas les blagues amicales ou l'humour léger entre viewers sauf en mode s
   }
 
   async generateQuizQuestion(topic: string): Promise<QuizQuestion> {
-    const defaultQuiz: QuizQuestion = {
-      question: 'Quel est le nom du plombier le plus célèbre de Nintendo ?',
-      answer: 'Mario',
-      hint: 'Il porte une casquette rouge',
-    };
+    const fallbacks: QuizQuestion[] = [
+      { question: 'Quel est le nom du plombier le plus célèbre de Nintendo ?', answer: 'Mario', hint: 'Casquette rouge' },
+      { question: 'Dans GTA V, comment s’appelle la ville principale ?', answer: 'Los Santos', hint: 'Inspirée de Los Angeles' },
+      { question: 'Quel jeu Battle Royale est célèbre pour ses constructions et ses danses ?', answer: 'Fortnite', hint: 'Bus de combat' },
+      { question: 'Quel est le jeu le plus vendu de tous les temps avec des blocs ?', answer: 'Minecraft', hint: 'Creeper' },
+      { question: 'Dans Valorant, combien de joueurs y a-t-il par équipe ?', answer: '5', hint: 'Comme sur CS' },
+    ];
+    const defaultQuiz = fallbacks[Math.floor(Math.random() * fallbacks.length)];
 
     if (!this.isConfigured) return defaultQuiz;
 

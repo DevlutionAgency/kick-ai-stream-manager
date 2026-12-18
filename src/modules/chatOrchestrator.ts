@@ -20,6 +20,7 @@ export class ChatOrchestrator {
   private lastUserAiReplyAt = new Map<number, number>();
   private lastChatMessageAt = Date.now();
   private lastAutoQuizAt = 0;
+  private humanMessagesSinceLastQuiz = 0;
   private proactiveTimer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -59,13 +60,17 @@ export class ChatOrchestrator {
   }
 
   async processMessage(msg: ChatMessageEvent): Promise<void> {
-    // 1. Anti-loop: ignore messages sent by our own bot account
+    // 1. Anti-loop: ignore messages sent by our own bot account OR recently sent by the bot via streamer account
     const botToken = await this.oauth.getValidToken('bot');
     if (botToken && msg.senderUserId === botToken.userId) {
       return;
     }
+    if (this.kickApi.wasRecentlySentByBot(msg.content)) {
+      return;
+    }
 
     this.lastChatMessageAt = Date.now();
+    this.humanMessagesSinceLastQuiz += 1;
     this.stats.recordChatActivity();
     this.timers?.recordChatMessage();
 
@@ -100,9 +105,13 @@ export class ChatOrchestrator {
     const handledByCmd = await this.commands.tryHandleCommand(msg, profile, settings, this.recentChat);
     if (handledByCmd) return;
 
-    // 7. Auto-Welcome
-    const welcomed = await this.community.maybeWelcomeViewer(msg, profile, isNewViewer, isNewToSession, settings);
-    if (welcomed) return;
+    // 7. Auto-Welcome (never welcome the broadcaster himself)
+    const isBroadcaster = msg.senderBadges.some((b) => b.toLowerCase().includes('broadcaster'));
+    const streamerToken = await this.oauth.getValidToken('streamer');
+    if (!isBroadcaster && (!streamerToken || msg.senderUserId !== streamerToken.userId)) {
+      const welcomed = await this.community.maybeWelcomeViewer(msg, profile, isNewViewer, isNewToSession, settings);
+      if (welcomed) return;
+    }
 
     // 8. Conversational AI Reply
     if (!settings.aiEnabled || !this.llm.isConfigured) return;
@@ -144,14 +153,16 @@ export class ChatOrchestrator {
 
     const now = Date.now();
 
-    // Auto-launch an interactive quiz every 25 minutes when autonomy is high (>= 70%)
+    // Auto-launch an interactive quiz every 30 minutes ONLY if real human chat activity occurred (>= 5 msgs)
     if (
       settings.autonomyLevel >= 70 &&
       this.games.getState().type === 'none' &&
-      now - this.lastAutoQuizAt >= 25 * 60 * 1000 &&
+      this.humanMessagesSinceLastQuiz >= 5 &&
+      now - this.lastAutoQuizAt >= 30 * 60 * 1000 &&
       now - this.lastChatMessageAt < 10 * 60 * 1000
     ) {
       this.lastAutoQuizAt = now;
+      this.humanMessagesSinceLastQuiz = 0;
       await this.games.startQuiz(activeSession.category || settings.channelTopic || 'Gaming & Culture Pop', 45);
       return;
     }

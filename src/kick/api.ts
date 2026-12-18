@@ -27,8 +27,16 @@ export interface LivestreamSnapshot {
  */
 export class KickApiClient {
   private cachedPublicKey: string | null = null;
+  private recentSentMessages: Array<{ content: string; sentAt: number }> = [];
 
   constructor(private readonly oauth: KickOAuthService) {}
+
+  wasRecentlySentByBot(content: string): boolean {
+    const now = Date.now();
+    this.recentSentMessages = this.recentSentMessages.filter((m) => now - m.sentAt < 120_000);
+    const normalized = content.trim();
+    return this.recentSentMessages.some((m) => m.content === normalized);
+  }
 
   private async request<T>(
     role: OAuthRole,
@@ -76,7 +84,10 @@ export class KickApiClient {
 
     const botToken = await this.oauth.getValidToken('bot');
     const senderRole: OAuthRole = botToken ? 'bot' : 'streamer';
-    const trimmed = content.slice(0, 500);
+    const trimmed = content.slice(0, 500).trim();
+
+    this.recentSentMessages.push({ content: trimmed, sentAt: Date.now() });
+    if (this.recentSentMessages.length > 40) this.recentSentMessages.shift();
 
     const payload: Record<string, unknown> = {
       broadcaster_user_id: broadcasterUserId,
